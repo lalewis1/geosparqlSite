@@ -86,4 +86,3 @@ Request timings measure browser elapsed time, including transfer, response parsi
 - `index.html` — interface, query generation, map, and browser persistence.
 - `server.py` — local static server and loopback SPARQL proxy.
 - `Taskfile.yaml` — optional go-task startup commands.
-- `GeoSPARQL support - QLever Documentation.html` and its `_files/` directory — saved reference documentation, not runtime dependencies.
