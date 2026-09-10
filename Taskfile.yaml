@@ -1,0 +1,16 @@
+version: '3'
+
+vars:
+  PORT: '{{default "8000" .PORT}}'
+
+tasks:
+  default:
+    desc: Start the GeoSPARQL page and localhost proxy
+    cmds:
+      - task: serve
+
+  serve:
+    desc: 'Start the server (override port with: task serve PORT=8080)'
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - python3 server.py --port {{.PORT | shellQuote}}

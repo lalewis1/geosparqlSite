@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GeoSPARQL search</title>
+  <script>
+    // Apply the saved preference before painting; otherwise follow the system.
+    try {
+      const theme = localStorage.getItem('geosparql-search-theme');
+      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.6.1/ol.css">
+  <script src="https://cdn.jsdelivr.net/npm/ol@10.6.1/dist/ol.js"></script>
+  <style>
+    :root { color-scheme: light; font: 14px/1.5 system-ui, sans-serif; color: #20302e; background: #f7f9f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { display: flex; align-items: center; gap: 24px; padding: 16px 24px; background: white; border-bottom: 1px solid #dce3df; }
+    h1 { font-size: 18px; letter-spacing: -.5px; margin: 0; white-space: nowrap; }
+    input, select, textarea, button { font: inherit; }
+    input, select, textarea { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #bdccc5; border-radius: 5px; background: white; color: inherit; }
+    button { padding: 9px 13px; border: 1px solid #bdccc5; border-radius: 5px; background: white; color: inherit; cursor: pointer; }
+    button:hover:not(:disabled) { background: #edf3f0; }
+    button.primary { background: #176b55; border-color: #176b55; color: white; }
+    button.primary:hover:not(:disabled) { background: #10553f; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    :focus-visible { outline: 2px solid #176b55; outline-offset: 3px; }
+    main { display: grid; grid-template-columns: clamp(260px, var(--sidebar-size, 28%), calc(100% - 426px)) 8px minmax(0, 1fr); height: calc(100dvh - 125px); min-height: 540px; }
+    aside { overflow-y: auto; border-right: 1px solid #dce3df; padding: 20px; }
+    h2 { margin: 0 0 14px; font-size: 14px; }
+    label { display: block; font-weight: 550; }
+    label > input, label > select { margin-top: 5px; }
+    .field { margin-bottom: 14px; }
+    .hint { font-size: 12px; color: #61736c; margin: 7px 0 14px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row > .field { flex: 1; min-width: 100px; }
+    details { border-top: 1px solid #dce3df; margin-top: 18px; padding-top: 12px; }
+    summary { font-weight: 600; cursor: pointer; margin-bottom: 12px; }
+    code, pre, textarea { font: 12px/1.6 ui-monospace, monospace; }
+    #query { height: 290px; resize: vertical; white-space: pre; }
+    .workspace { display: grid; grid-template-rows: clamp(240px, var(--map-size, 64%), calc(100% - 168px)) 8px minmax(0, 1fr); min-width: 0; min-height: 0; }
+    .map-wrap { position: relative; min-height: 0; }
+    #map { width: 100%; height: 100%; background: #e5ece9; }
+    .continent-zooms { position: absolute; top: 10px; left: 48px; right: 10px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+    .continent-zooms button { pointer-events: auto; padding: 5px 8px; font-size: 12px; background: #fffffff2; }
+    .map-note { position: absolute; bottom: 30px; left: 12px; right: 12px; width: fit-content; padding: 6px 10px; background: #ffffffed; border-radius: 4px; font-size: 12px; pointer-events: none; }
+    .output { display: grid; grid-template-columns: clamp(160px, var(--results-size, 41%), calc(100% - 168px)) 8px minmax(0, 1fr); min-height: 0; background: white; border-top: 1px solid #dce3df; }
+    .result-panel, .describe-panel { min-width: 0; overflow: auto; padding: 16px; }
+    .result-panel { border-right: 1px solid #dce3df; }
+    #status { margin: 0 0 10px; font-size: 12px; overflow-wrap: anywhere; }
+    .error { color: #a52828 !important; }
+    #results { display: grid; gap: 4px; }
+    #results button { text-align: left; border: 0; padding: 7px; overflow-wrap: anywhere; font-size: 12px; }
+    #results button[aria-pressed="true"] { background: #e2f0e9; color: #10553f; }
+    #resource { overflow-wrap: anywhere; margin: 0 0 8px; font-size: 12px; color: #61736c; }
+    pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .splitter { background: #edf1ef; cursor: col-resize; touch-action: none; position: relative; }
+    .splitter::after { content: ''; position: absolute; background: #a6b7af; border-radius: 2px; width: 2px; height: 28px; top: calc(50% - 14px); left: 3px; }
+    .splitter[aria-orientation="horizontal"] { cursor: row-resize; }
+    .splitter[aria-orientation="horizontal"]::after { width: 28px; height: 2px; top: 3px; left: calc(50% - 14px); }
+    .splitter:hover, .splitter:focus-visible { background: #cbded4; z-index: 1; }
+    body.resizing { user-select: none; }
+    .tabs-bar { height: 50px; display: flex; align-items: center; gap: 6px; padding: 6px 16px; border-bottom: 1px solid #bdccc5; }
+    #tabs { display: flex; gap: 5px; overflow-x: auto; flex: 1; min-width: 0; }
+    #tabs button { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; flex: none; }
+    #tabs button[aria-selected="true"] { border-color: #176b55; box-shadow: inset 0 -3px #176b55; font-weight: 650; }
+    :root[data-resolved-theme="dark"] #tabs button[aria-selected="true"] { border-color: #80d4ab; box-shadow: inset 0 -3px #80d4ab; }
+    #theme { width: auto; flex: none; margin-left: auto; }
+    :root { --dark-mode: 0; }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --dark-mode: 1; } }
+    :root[data-theme="dark"] { --dark-mode: 1; }
+    :root[data-resolved-theme="dark"] { color-scheme: dark; color: #dce7e1; background: #141c19; }
+    :root[data-resolved-theme="dark"] header,
+    :root[data-resolved-theme="dark"] .output { background: #19231e; }
+    :root[data-resolved-theme="dark"] input,
+    :root[data-resolved-theme="dark"] select,
+    :root[data-resolved-theme="dark"] textarea,
+    :root[data-resolved-theme="dark"] button { background: #202e27; border-color: #4a6053; color: #dce7e1; }
+    :root[data-resolved-theme="dark"] button:hover:not(:disabled) { background: #30483a; }
+    :root[data-resolved-theme="dark"] button.primary { background: #24795d; border-color: #399a78; color: white; }
+    :root[data-resolved-theme="dark"] .hint,
+    :root[data-resolved-theme="dark"] #resource { color: #a8bdb0; }
+    :root[data-resolved-theme="dark"] header,
+    :root[data-resolved-theme="dark"] aside,
+    :root[data-resolved-theme="dark"] details,
+    :root[data-resolved-theme="dark"] .output,
+    :root[data-resolved-theme="dark"] .result-panel { border-color: #35483d; }
+    :root[data-resolved-theme="dark"] #results button[aria-pressed="true"] { background: #304f3e; color: #bcf0d2; }
+    :root[data-resolved-theme="dark"] .error { color: #ff9e9e !important; }
+    :root[data-resolved-theme="dark"] .splitter { background: #25362c; }
+    :root[data-resolved-theme="dark"] .splitter:hover,
+    :root[data-resolved-theme="dark"] .splitter:focus-visible { background: #496753; }
+    :root[data-resolved-theme="dark"] .map-note { background: #19231ef2; color: #dce7e1; }
+    :root[data-resolved-theme="dark"] #map { background: #26372e; }
+    :root[data-resolved-theme="dark"] .basemap { filter: grayscale(1) invert(1) brightness(.75) contrast(.9); }
+    :root[data-resolved-theme="dark"] .ol-control { background: #19231ecc; }
+    :root[data-resolved-theme="dark"] .ol-attribution { background: #19231ee6; color: #dce7e1; }
+    :root[data-resolved-theme="dark"] .ol-attribution a { color: #b3dfc5; }
+    :root[data-resolved-theme="dark"] :focus-visible { outline-color: #80d4ab; }
+    [hidden] { display: none !important; }
+    @media (max-width: 850px) {
+      header { align-items: stretch; flex-direction: column; gap: 8px; padding: 14px 16px; }
+      main { height: auto; display: block; min-height: 0; }
+      aside { border-right: 0; }
+      .splitter { display: none; }
+      .workspace { grid-template-rows: 55vh auto; }
+      .output { grid-template-columns: 1fr; }
+      .result-panel { max-height: 260px; border-right: 0; border-bottom: 1px solid #dce3df; }
+      .describe-panel { min-height: 200px; max-height: 500px; }
+    }
+  </style>
+  <script>
+    document.documentElement.dataset.resolvedTheme = getComputedStyle(document.documentElement).getPropertyValue('--dark-mode').trim() === '1' ? 'dark' : 'light';
+  </script>
+</head>
+<body>
+  <header>
+    <h1>GeoSPARQL search</h1>
+    <select id="theme" aria-label="Color theme" title="Color theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  </header>
+  <div class="tabs-bar">
+    <div id="tabs" role="tablist" aria-label="Saved endpoint workspaces"></div>
+    <button id="add-tab" title="Add workspace">+ Add</button>
+    <button id="rename-tab" title="Rename current workspace">Rename</button>
+    <button id="remove-tab" title="Remove current workspace">Remove</button>
+  </div>
+  <main id="workspace-panel" role="tabpanel" aria-label="Current endpoint workspace">
+    <aside id="settings-panel" aria-label="Search settings">
+      <label class="field" for="endpoint">SPARQL endpoint<input id="endpoint" type="url" placeholder="https://your-server/dataset/sparql" spellcheck="false"></label>
+      <p id="connection-mode" class="hint" role="status" aria-live="polite"></p>
+      <p id="storage-warning" class="hint error" role="status" hidden></p>
+      <h2>Spatial search</h2>
+      <div class="field"><label for="kind">Query type</label>
+        <select id="kind">
+          <option value="filter">GeoSPARQL filter functions</option>
+          <option value="jena">Jena spatial property function</option>
+          <option value="lucene">Lucene spatial index</option>
+          <option value="predicate">GeoSPARQL relationship predicate</option>
+          <option value="qlever-filter">QLever GeoSPARQL filter</option>
+          <option value="qlever-service">QLever spatial search SERVICE</option>
+        </select>
+      </div>
+      <p id="approach" class="hint"></p>
+      <div class="field" id="relation-field"><label for="relation">Relationship to search area</label><select id="relation">
+        <option value="sfIntersects">Intersects</option><option value="sfWithin">Within</option>
+        <option value="sfContains">Contains</option><option value="sfOverlaps">Overlaps</option>
+        <option value="sfTouches">Touches</option><option value="sfCrosses">Crosses</option>
+        <option value="sfDisjoint">Disjoint</option><option value="sfEquals">Equals</option>
+        <option value="sfCovers" hidden disabled>Covers</option>
+      </select></div>
+      <div id="path-field" class="field">
+        <label for="path">Resource → geometry path</label>
+        <input id="path" value="geo:hasGeometry" spellcheck="false">
+        <p class="hint">SPARQL property path. Use <code>geo:</code> or full IRIs, e.g. <code>&lt;https://example.org/location&gt;/geo:hasGeometry</code>. Geometry values are read with <code>geo:asWKT</code>.</p>
+      </div>
+      <div id="lucene-fields" hidden>
+        <div class="row">
+          <label class="field">Index<input id="luc-index" value="shacl" spellcheck="false"></label>
+          <label class="field">Query field<input id="luc-query-field" value="default" spellcheck="false"></label>
+        </div>
+        <label class="field">Geometry index field<input id="luc-geometry" value="urn:jena:lucene:field#geometry" spellcheck="false"></label>
+        <label class="field">Text query<input id="luc-text" value="*" spellcheck="false"></label>
+        <label class="field">Resource → WKT path<input id="luc-wkt-path" value="geo:hasGeometry/geo:asWKT" spellcheck="false"></label>
+        <p class="hint">SPARQL property chain used to retrieve WKT for map display. Use <code>geo:</code> or full IRIs. This does not change which resources the Lucene index matches.</p>
+      </div>
+      <label class="field">Result row limit<input id="limit" type="number" min="1" max="10000" value="100" step="1"></label>
+      <h2>Search area</h2>
+      <div class="row"><button id="draw" type="button" aria-pressed="false">Draw rectangle</button><button id="viewport" type="button">Use map view</button><button id="clear" type="button">Clear</button></div>
+      <p class="hint" id="area">Choose an area on the map. Drag normally to pan; Shift + drag also draws a rectangle.</p>
+      <div class="row"><button class="primary" id="search" disabled>Search</button><button id="cancel" hidden>Cancel</button><button id="fit" disabled>Fit results</button></div>
+      <details>
+        <summary>Generated SPARQL</summary>
+        <textarea id="query" readonly aria-label="Generated SPARQL" placeholder="Choose a search area to preview the query." spellcheck="false"></textarea>
+        <button id="copy">Copy query</button>
+      </details>
+      <p class="hint">Localhost endpoints use the server-side proxy when this page is served by <code>python3 server.py</code>. Other endpoints are queried directly and must allow CORS when cross-origin. HTTPS pages may block direct HTTP requests.</p>
+    </aside>
+    <div class="splitter" id="sidebar-split" role="separator" tabindex="0" aria-label="Resize search settings" aria-orientation="vertical" aria-controls="settings-panel" title="Drag or use arrow keys to resize; double-click to reset"></div>
+    <section class="workspace" aria-label="Map and results">
+      <div class="map-wrap"><div id="map" tabindex="0" aria-label="Search map"></div><nav id="continent-zooms" class="continent-zooms" aria-label="Zoom to continent"></nav><div class="map-note">Drag to pan · Shift + drag to select an area · Click a result to DESCRIBE</div></div>
+      <div class="splitter" id="map-split" role="separator" tabindex="0" aria-label="Resize map height" aria-orientation="horizontal" aria-controls="map" title="Drag or use arrow keys to resize; double-click to reset"></div>
+      <div class="output">
+        <section class="result-panel"><h2>Results</h2><p id="status" role="status" aria-live="polite">No search yet.</p><p id="search-timing" class="hint"></p><div id="results"></div></section>
+        <div class="splitter" id="results-split" role="separator" tabindex="0" aria-label="Resize results width" aria-orientation="vertical" aria-controls="results" title="Drag or use arrow keys to resize; double-click to reset"></div>
+        <section class="describe-panel"><h2>Resource details · Turtle</h2><p id="resource"></p><p id="describe-timing" class="hint"></p><pre id="description" role="status">Select a map feature or a result to run DESCRIBE.</pre></section>
+      </div>
+    </section>
+  </main>
+  <script>
+    'use strict';
+    const $ = id => document.getElementById(id);
+    let proxyToken = null, proxyChecked = false;
+    function isLoopbackURL(url) {
+      return url.hostname === 'localhost' || url.hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
+    }
+    function updateConnectionMode() {
+      const note = $('connection-mode');
+      note.classList.remove('error');
+      if (!$('endpoint').value.trim()) { note.textContent = 'Enter an endpoint to see how requests will be sent.'; return; }
+      let url;
+      try { url = new URL($('endpoint').value.trim()); } catch { note.textContent = 'Enter a complete HTTP(S) endpoint URL.'; return; }
+      if (url.origin === location.origin) { note.textContent = 'Direct browser requests · same origin; no CORS required.'; return; }
+      if (!isLoopbackURL(url)) { note.textContent = 'Direct browser requests · endpoint must allow cross-origin requests (CORS).'; return; }
+      if (!proxyChecked) { note.textContent = 'Checking for the local server-side proxy…'; return; }
+      if (proxyToken) { note.textContent = 'Server-side proxy enabled · localhost search and DESCRIBE requests go through this page’s Python server.'; return; }
+      note.classList.add('error');
+      note.textContent = 'Local proxy unavailable. A localhost endpoint on another port/origin will not work unless it explicitly allows CORS. Serve this page with python3 server.py to enable proxying.';
+    }
+    const proxyReady = (async () => {
+      if (!['http:', 'https:'].includes(location.protocol)) { proxyChecked = true; updateConnectionMode(); return; }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2500);
+      try {
+        const response = await fetch('/__geosparql_proxy__/capabilities', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
+        if (response.ok) {
+          const data = await response.json();
+          if (data.service === 'geosparql-loopback-proxy' && data.version === 1 && typeof data.token === 'string') proxyToken = data.token;
+        }
+      } catch { /* Ordinary static hosting has no proxy. */ }
+      finally { clearTimeout(timeout); proxyChecked = true; updateConnectionMode(); }
+    })();
+    const themePreference = window.matchMedia('(prefers-color-scheme: dark)');
+    $('theme').value = document.documentElement.dataset.theme || 'system';
+    function applyTheme() {
+      const preference = $('theme').value;
+      if (preference === 'system') delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = preference;
+      document.documentElement.dataset.resolvedTheme = preference === 'system' ? (themePreference.matches ? 'dark' : 'light') : preference;
+    }
+    $('theme').addEventListener('change', () => {
+      applyTheme();
+      try { localStorage.setItem('geosparql-search-theme', $('theme').value); } catch {}
+    });
+    themePreference.addEventListener('change', applyTheme);
+    applyTheme();
+    const GEO = 'http://www.opengis.net/ont/geosparql#';
+    const prefixes = `PREFIX geo: <${GEO}>\nPREFIX geof: <http://www.opengis.net/def/function/geosparql/>\nPREFIX spatial: <http://jena.apache.org/spatial#>\nPREFIX luc: <urn:jena:lucene:index#>\n`;
+    const qleverRelations = { sfIntersects: 'intersects', sfWithin: 'contains', sfContains: 'contains', sfCovers: 'covers', sfOverlaps: 'overlaps', sfTouches: 'touches', sfCrosses: 'crosses', sfEquals: 'equals' };
+    const notes = {
+      'qlever-filter': 'QLever GeoSPARQL relation filters require two distinct geometry variables. The rectangle is supplied through VALUES, then compared with each result WKT. Supports custom geometry paths. Disjoint is not supported in the saved QLever documentation; Covers is available.',
+      'qlever-service': 'Runs SERVICE qlss: locally on the chosen QLever endpoint using libspatialjoin, not a remote service. Supports custom geometry paths and all documented geometry types. Relationships mean result geometry → search area; Within is implemented as area Contains result. Requires a QLever version with this spatial-search extension.',
+      filter: 'Evaluates WKT literals with geof: functions. Supports custom geometry paths; large candidate sets may be slow. The relationship is evaluated as result geometry → search area.',
+      jena: 'Uses spatial:intersectBox (south, west, north, east). Requires a Jena spatial index with standard GeoSPARQL geometry pathways. Intersects only in this tool.',
+      lucene: 'Uses the luc:query extension and s_intersects bounding-box syntax, not generic Jena text search. Requires a compatible configured index. The resource → WKT path controls geometry retrieval for display; field settings control index lookup.',
+      predicate: 'Uses geo: relationship predicates with a WKT object, supported by Jena query rewriting. Custom paths change the resource join, not index coverage. An existing index may exclude unindexed geometries.'
+    };
+    const source = new ol.source.Vector({ wrapX: false });
+    const areaSource = new ol.source.Vector({ wrapX: false });
+    const wkt = new ol.format.WKT();
+    let selectedURI = null;
+    function style(selected) {
+      const color = selected ? '#d16622' : '#176b55';
+      return new ol.style.Style({
+        stroke: new ol.style.Stroke({ color, width: selected ? 4 : 2 }),
+        fill: new ol.style.Fill({ color: selected ? '#d1662238' : '#176b5528' }),
+        image: new ol.style.Circle({ radius: selected ? 8 : 6, fill: new ol.style.Fill({ color }), stroke: new ol.style.Stroke({ color: '#fff', width: 2 }) })
+      });
+    }
+    const normalStyle = style(false), selectedStyle = style(true);
+    const resultLayer = new ol.layer.Vector({ source, style: feature => feature.get('resource') === selectedURI ? selectedStyle : normalStyle });
+    const map = new ol.Map({
+      target: 'map',
+      layers: [new ol.layer.Tile({ className: 'basemap', source: new ol.source.OSM() }), resultLayer,
+        new ol.layer.Vector({ source: areaSource, style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#455cc7', width: 2, lineDash: [7, 5] }), fill: new ol.style.Fill({ color: '#455cc711' }) }) })],
+      view: new ol.View({ center: ol.proj.fromLonLat([134, -27]), zoom: 4, multiWorld: false })
+    });
+    let drawing = false, bounds = null, searchController = null, describeController = null;
+    let resultEndpoint = '', resources = new Map(), cachedResults = null;
+    // Reserve Shift-drag for area selection rather than the default drag zoom.
+    map.getInteractions().getArray().slice().forEach(interaction => {
+      if (interaction instanceof ol.interaction.DragZoom) map.removeInteraction(interaction);
+      if (interaction instanceof ol.interaction.DragPan) map.removeInteraction(interaction);
+    });
+    map.addInteraction(new ol.interaction.DragPan({ condition: event => !drawing && ol.events.condition.noModifierKeys(event) && ol.events.condition.primaryAction(event) }));
+    const box = new ol.interaction.DragBox({ condition: event => ol.events.condition.primaryAction(event) && (drawing || ol.events.condition.shiftKeyOnly(event)) });
+    map.addInteraction(box);
+    function setDrawing(value) {
+      drawing = value;
+      $('draw').setAttribute('aria-pressed', String(value));
+      $('draw').textContent = value ? 'Stop drawing' : 'Draw rectangle';
+      map.getTargetElement().style.cursor = value ? 'crosshair' : '';
+    }
+    function setArea(extent) {
+      stopSearch();
+      const geographic = ol.proj.transformExtent(extent, 'EPSG:3857', 'EPSG:4326');
+      // Clip to the primary world; never silently wrap a dateline-crossing box.
+      bounds = geographic.map((n, i) => Number(Math.max(i % 2 ? -85.051129 : -180, Math.min(i % 2 ? 85.051129 : 180, n)).toFixed(6)));
+      areaSource.clear();
+      if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) {
+        bounds = null;
+        $('area').textContent = 'Choose a non-empty rectangle inside the main map world.';
+      } else {
+        areaSource.addFeature(new ol.Feature(ol.geom.Polygon.fromExtent(ol.proj.transformExtent(bounds, 'EPSG:4326', 'EPSG:3857'))));
+        $('area').textContent = `West ${bounds[0]} · South ${bounds[1]} · East ${bounds[2]} · North ${bounds[3]} (clipped to map world)`;
+      }
+      setDrawing(false);
+      preview();
+      scheduleSave();
+    }
+    box.on('boxend', () => {
+      setArea(box.getGeometry().getExtent());
+      if (!$('search').disabled) $('search').click();
+    });
+    $('draw').onclick = () => setDrawing(!drawing);
+    $('viewport').onclick = () => setArea(map.getView().calculateExtent(map.getSize()));
+    const literal = value => JSON.stringify(String(value));
+    function makeQuery() {
+      if (!bounds) return '';
+      const limit = Number($('limit').value);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 10000) throw new Error('Set a whole-number row limit between 1 and 10,000.');
+      const kind = $('kind').value, relation = $('relation').value;
+      const path = ['filter', 'predicate', 'qlever-filter', 'qlever-service'].includes(kind) ? $('path').value.trim() : 'geo:hasGeometry';
+      if (!path) throw new Error('Enter a geometry property path.');
+      const [west, south, east, north] = bounds;
+      const areaWKT = `POLYGON ((${west} ${south}, ${east} ${south}, ${east} ${north}, ${west} ${north}, ${west} ${south}))`;
+      const areaLiteral = `${literal(areaWKT)}^^geo:wktLiteral`;
+      const wktPath = $('luc-wkt-path').value.trim();
+      if (kind === 'lucene' && !wktPath) throw new Error('Enter a resource → WKT property path.');
+      const geometry = kind === 'lucene'
+        ? `?resource ${wktPath} ?wkt .`
+        : `?resource ${path} ?geometry .\n  ?geometry geo:asWKT ?wkt .`; 
+      let pattern;
+      if (kind === 'filter') pattern = `${geometry}\n  FILTER(geof:${relation}(?wkt, ${areaLiteral}))`;
+      if (kind.startsWith('qlever-')) {
+        if (!Object.hasOwn(qleverRelations, relation)) throw new Error('Choose a supported QLever relationship.');
+        const areaValues = `VALUES ?searchArea { ${areaLiteral} }`;
+        if (kind === 'qlever-filter') {
+          pattern = `${areaValues}\n  ${geometry}\n  FILTER(geof:${relation}(?wkt, ?searchArea))`;
+        } else if (relation === 'sfWithin') {
+          // qlss has no within join type: reverse the operands of contains.
+          pattern = `${areaValues}\n  SERVICE qlss: {\n    _:config qlss:algorithm qlss:libspatialjoin ;\n      qlss:left ?searchArea ;\n      qlss:right ?wkt ;\n      qlss:payload ?resource, ?geometry ;\n      qlss:joinType qlss:contains .\n    {\n      ${geometry}\n    }\n  }`;
+        } else {
+          pattern = `${geometry}\n  SERVICE qlss: {\n    _:config qlss:algorithm qlss:libspatialjoin ;\n      qlss:left ?wkt ;\n      qlss:right ?searchArea ;\n      qlss:joinType qlss:${qleverRelations[relation]} .\n    { ${areaValues} }\n  }`;
+        }
+      }
+      if (kind === 'predicate') pattern = `?geometry geo:${relation} ${areaLiteral} .\n  ${geometry}`;
+      if (kind === 'jena') pattern = `?resource spatial:intersectBox (${south} ${west} ${north} ${east}) .\n  OPTIONAL { ${geometry} }`;
+      if (kind === 'lucene') {
+        const spatial = JSON.stringify({ op: 's_intersects', args: [{ property: $('luc-geometry').value.trim() }, { bbox: bounds }] });
+        pattern = `(?hit ?resource ?score ?totalHits) luc:query (${literal($('luc-index').value)} ${literal($('luc-query-field').value)} ${literal($('luc-text').value)} ${literal(spatial)} "" ${limit} 0) .\n  OPTIONAL { ${geometry} }`;
+      }
+      const queryPrefixes = prefixes + (kind.startsWith('qlever-') ? 'PREFIX qlss: <https://qlever.cs.uni-freiburg.de/spatialSearch/>\n' : '');
+      return `${queryPrefixes}\nSELECT DISTINCT ?resource ?geometry ?wkt\nWHERE {\n  ${pattern}\n}\nLIMIT ${limit}`;
+    }
+    function preview() {
+      updateConnectionMode();
+      $('approach').textContent = notes[$('kind').value];
+      const isQLever = $('kind').value.startsWith('qlever-');
+      for (const option of $('relation').options) {
+        const unsupported = isQLever ? !Object.hasOwn(qleverRelations, option.value) : option.value === 'sfCovers';
+        option.disabled = unsupported;
+        option.hidden = unsupported;
+      }
+      if ($('relation').selectedOptions[0]?.disabled) $('relation').value = 'sfIntersects';
+      const customPath = ['filter', 'predicate', 'qlever-filter', 'qlever-service'].includes($('kind').value);
+      $('path-field').hidden = !customPath;
+      $('relation-field').hidden = !customPath;
+      $('lucene-fields').hidden = $('kind').value !== 'lucene';
+      try {
+        $('query').value = makeQuery();
+        $('search').disabled = !bounds || !!searchController;
+      } catch (error) {
+        $('query').value = error.message;
+        $('search').disabled = true;
+      }
+    }
+    function showTiming(id, milliseconds, cached = false) {
+      $(id).textContent = Number.isFinite(milliseconds)
+        ? `${cached ? 'Original request' : 'Request'}: ${milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : `${(milliseconds / 1000).toFixed(2)} s`} · browser elapsed time (includes transfer, response parsing and proxy overhead when used; not server execution time)`
+        : '';
+    }
+    function status(text, error = false) {
+      $('status').textContent = text;
+      $('status').classList.toggle('error', error);
+    }
+    function stopSearch() {
+      if (searchController) {
+        searchController.abort(); status('Search cancelled.');
+        showTiming('search-timing', performance.now() - searchController.startedAt);
+      }
+      searchController = null;
+      $('cancel').hidden = true;
+      preview();
+    }
+    function clearDetails() {
+      describeController?.abort();
+      describeController = null;
+      selectedURI = null;
+      $('resource').textContent = '';
+      $('describe-timing').textContent = '';
+      $('description').textContent = 'Select a map feature or a result to run DESCRIBE.';
+      resultLayer.changed();
+    }
+    function clearResults() {
+      cachedResults = null;
+      $('search-timing').textContent = '';
+      clearDetails(); source.clear(); resources.clear(); $('results').replaceChildren(); $('fit').disabled = true;
+      scheduleSave();
+    }
+    function endpointURL() {
+      const url = new URL($('endpoint').value.trim());
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Use an HTTP or HTTPS SPARQL endpoint.');
+      return url.href;
+    }
+    async function request(url, query, accept, signal) {
+      const target = new URL(url);
+      const local = isLoopbackURL(target) && target.origin !== location.origin;
+      if (local) await proxyReady;
+      if (signal.aborted) throw new DOMException('Request cancelled', 'AbortError');
+      const useProxy = local && !!proxyToken;
+      const response = await fetch(useProxy ? '/__geosparql_proxy__/query' : url, {
+        method: 'POST',
+        headers: useProxy
+          ? { 'Content-Type': 'application/json', 'X-GeoSPARQL-Proxy': proxyToken }
+          : { Accept: accept, 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: useProxy ? JSON.stringify({ endpoint: url, query, accept }) : new URLSearchParams({ query }),
+        signal
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 1500)}`);
+      return response;
+    }
+    function readGeometry(text) {
+      const match = text.trim().match(/^(?:<([^>]+)>\s*)?([\s\S]+)$/);
+      if (!match) throw new Error('Empty WKT');
+      const crs = match[1];
+      let projection = 'EPSG:4326', swapAxes = false;
+      if (crs && !/^https?:\/\/www\.opengis\.net\/def\/crs\/OGC\/1\.3\/CRS84$/.test(crs)) {
+        if (/^https?:\/\/www\.opengis\.net\/def\/crs\/EPSG\/0\/4326$/.test(crs)) swapAxes = true;
+        else if (/^https?:\/\/www\.opengis\.net\/def\/crs\/EPSG\/0\/3857$/.test(crs)) projection = 'EPSG:3857';
+        else throw new Error('Unsupported CRS');
+      }
+      const geometry = wkt.readGeometry(match[2]);
+      if (swapAxes) geometry.applyTransform((input, output, stride) => {
+        output = output || input;
+        for (let i = 0; i < input.length; i += stride) {
+          const x = input[i], y = input[i + 1];
+          output[i] = y; output[i + 1] = x;
+          for (let j = 2; j < stride; j++) output[i + j] = input[i + j];
+        }
+        return output;
+      });
+      geometry.transform(projection, 'EPSG:3857');
+      if (!geometry.getExtent().every(Number.isFinite)) throw new Error('Empty or invalid geometry');
+      return geometry;
+    }
+    $('search').onclick = async () => {
+      stopSearch();
+      let url, query;
+      try { url = endpointURL(); query = makeQuery(); } catch (error) { status(error.message, true); return; }
+      if (!query) return;
+      const controller = new AbortController(); searchController = controller;
+      controller.startedAt = performance.now();
+      const rowLimit = Number($('limit').value);
+      clearResults(); resultEndpoint = url;
+      $('query').value = query; $('cancel').hidden = false; preview(); status('Searching…');
+      try {
+        const response = await request(url, query, 'application/sparql-results+json', controller.signal);
+        const data = await response.json();
+        const durationMs = performance.now() - controller.startedAt;
+        if (searchController !== controller) return;
+        const rows = data.results?.bindings;
+        if (!Array.isArray(rows)) throw new Error('Endpoint did not return SPARQL SELECT results.');
+        cachedResults = { rows, endpoint: url, query, rowLimit, savedAt: Date.now(), durationMs };
+        displayCachedResults(false);
+        saveState();
+      } catch (error) {
+        if (searchController === controller) {
+          status(error.name === 'AbortError' ? 'Search cancelled.' : `${error.message} Check endpoint capabilities, CORS and geometry paths.`, error.name !== 'AbortError');
+          showTiming('search-timing', performance.now() - controller.startedAt);
+        }
+      } finally {
+        if (searchController === controller) { searchController = null; $('cancel').hidden = true; preview(); }
+      }
+    };
+    function displayCachedResults(restored) {
+      const { rows, endpoint, rowLimit, savedAt } = cachedResults;
+      showTiming('search-timing', cachedResults.durationMs, restored);
+      resultEndpoint = endpoint;
+      source.clear(); resources.clear();
+      let skipped = 0;
+      const seen = new Set();
+      for (const row of rows) {
+        if (!row?.resource || typeof row.resource.value !== 'string') continue;
+        const key = `${row.resource.type}:${row.resource.value}`;
+        if (!resources.has(key)) resources.set(key, { term: row.resource, mapped: 0 });
+        const resource = resources.get(key);
+        if (!row.wkt) continue;
+        const geometryKey = JSON.stringify([key, row.wkt.value]);
+        if (seen.has(geometryKey)) continue;
+        seen.add(geometryKey);
+        try {
+          const feature = new ol.Feature(readGeometry(row.wkt.value));
+          feature.set('resource', key); source.addFeature(feature); resource.mapped++;
+        } catch { skipped++; }
+      }
+      renderResults();
+      $('fit').disabled = source.isEmpty();
+      const unmapped = [...resources.values()].filter(r => !r.mapped).length;
+      status(`${restored ? `Cached ${new Date(savedAt).toLocaleString()} · Run Search to refresh. ` : ''}${resources.size} resources · ${source.getFeatures().length} map geometries · ${rows.length} rows.${rows.length >= rowLimit ? ' Row limit reached; results may be incomplete.' : ''}${unmapped ? ` ${unmapped} resources not mapped.` : ''}${skipped ? ` ${skipped} WKT values skipped (invalid, empty or unsupported CRS).` : ''}`);
+    }
+    function renderResults() {
+      $('results').replaceChildren();
+      for (const [key, resource] of resources) {
+        const button = document.createElement('button');
+        button.textContent = `${resource.term.value}${resource.mapped ? '' : ' · not mapped'}`;
+        button.setAttribute('aria-pressed', String(key === selectedURI));
+        button.onclick = () => describe(key);
+        $('results').append(button);
+      }
+    }
+    async function describe(key) {
+      const resource = resources.get(key);
+      if (!resource) return;
+      describeController?.abort();
+      const controller = new AbortController(); describeController = controller;
+      selectedURI = key; resultLayer.changed(); renderResults();
+      $('resource').textContent = resource.term.value;
+      $('description').textContent = 'Loading DESCRIBE…';
+      $('describe-timing').textContent = '';
+      let startedAt;
+      try {
+        const uri = resource.term.value;
+        if (resource.term.type !== 'uri') throw new Error('Blank nodes cannot be reliably described in a separate request. Select a resource with an IRI.');
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(uri) || /[<>"{}|^`\\\x00-\x20]/.test(uri)) throw new Error('Resource IRI cannot safely be used in a DESCRIBE query.');
+        startedAt = performance.now();
+        const response = await request(resultEndpoint, `DESCRIBE <${uri}>`, 'text/turtle', controller.signal);
+        const text = await response.text();
+        if (describeController === controller) {
+          showTiming('describe-timing', performance.now() - startedAt);
+          $('description').textContent = text || '(Empty DESCRIBE response)';
+        }
+      } catch (error) {
+        if (describeController === controller) {
+          showTiming('describe-timing', performance.now() - startedAt);
+          $('description').textContent = error.message;
+        }
+      }
+    }
+    map.on('singleclick', event => {
+      if (drawing) return;
+      const hits = new Set();
+      map.forEachFeatureAtPixel(event.pixel, feature => { hits.add(feature.get('resource')); }, { layerFilter: layer => layer === resultLayer, hitTolerance: 6 });
+      const keys = [...hits];
+      if (keys.length) {
+        // Repeated clicks cycle through overlapping resources; all remain available in the list.
+        describe(keys[(keys.indexOf(selectedURI) + 1) % keys.length]);
+      }
+    });
+    $('fit').onclick = () => { if (!source.isEmpty()) map.getView().fit(source.getExtent(), { padding: [40, 40, 40, 40], maxZoom: 16, duration: 300 }); };
+    $('cancel').onclick = stopSearch;
+    $('clear').onclick = () => {
+      stopSearch(); bounds = null; areaSource.clear(); clearResults(); setDrawing(false);
+      $('area').textContent = 'Choose an area on the map. Shift + drag also draws a rectangle.';
+      status('Cleared.'); preview(); scheduleSave();
+    };
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') setDrawing(false); });
+    for (const id of ['kind', 'relation', 'path', 'limit', 'luc-index', 'luc-query-field', 'luc-geometry', 'luc-text', 'luc-wkt-path']) {
+      $(id).addEventListener('input', () => { stopSearch(); preview(); });
+    }
+    $('endpoint').addEventListener('input', () => { stopSearch(); clearResults(); status('Endpoint changed. Run a new search.'); });
+    $('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText($('query').value); $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy query', 1500); }
+      catch { $('query').focus(); $('query').select(); status('Select and copy the query manually. Clipboard access is unavailable.'); }
+    };
+    // Split sizes are percentages so the layout continues to adapt to the window.
+    function setupSplitter(id, property, vertical, minimum, trailingMinimum, defaultPercent) {
+      const handle = $(id), container = handle.parentElement;
+      const firstPanel = handle.previousElementSibling;
+      let grabOffset = 0;
+      const measure = () => {
+        const rect = container.getBoundingClientRect();
+        const size = vertical ? rect.height : rect.width;
+        return { rect, size, max: Math.max(minimum, size - trailingMinimum - 8) };
+      };
+      function updateARIA() {
+        if (!handle.getClientRects().length) return;
+        const { size, max } = measure();
+        const rect = firstPanel.getBoundingClientRect();
+        handle.setAttribute('aria-valuemin', Math.round(minimum / size * 100));
+        handle.setAttribute('aria-valuemax', Math.round(max / size * 100));
+        handle.setAttribute('aria-valuenow', Math.round((vertical ? rect.height : rect.width) / size * 100));
+        handle.setAttribute('aria-valuetext', `${handle.getAttribute('aria-valuenow')} percent`);
+      }
+      function setSize(pixels) {
+        const { size, max } = measure();
+        container.style.setProperty(property, `${Math.max(minimum, Math.min(max, pixels)) / size * 100}%`);
+        updateARIA();
+        scheduleSave();
+      }
+      handle.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        handle.focus();
+        const rect = handle.getBoundingClientRect();
+        grabOffset = vertical ? event.clientY - rect.top : event.clientX - rect.left;
+        handle.setPointerCapture(event.pointerId);
+        document.body.classList.add('resizing');
+      });
+      handle.addEventListener('pointermove', event => {
+        if (!handle.hasPointerCapture(event.pointerId)) return;
+        const { rect } = measure();
+        setSize((vertical ? event.clientY - rect.top : event.clientX - rect.left) - grabOffset);
+      });
+      const finish = event => {
+        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
+        document.body.classList.remove('resizing');
+      };
+      handle.addEventListener('pointerup', finish);
+      handle.addEventListener('pointercancel', finish);
+      handle.addEventListener('lostpointercapture', () => document.body.classList.remove('resizing'));
+      handle.addEventListener('dblclick', () => setSize(measure().size * defaultPercent / 100));
+      handle.addEventListener('keydown', event => {
+        const decrease = vertical ? 'ArrowUp' : 'ArrowLeft';
+        const increase = vertical ? 'ArrowDown' : 'ArrowRight';
+        if (![decrease, increase, 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const rect = firstPanel.getBoundingClientRect();
+        const current = vertical ? rect.height : rect.width;
+        setSize(event.key === 'Home' ? minimum : event.key === 'End' ? measure().max : current + (event.key === decrease ? -1 : 1) * (event.shiftKey ? 50 : 10));
+      });
+      new ResizeObserver(updateARIA).observe(container);
+      updateARIA();
+    }
+    setupSplitter('sidebar-split', '--sidebar-size', false, 260, 418, 28);
+    setupSplitter('map-split', '--map-size', true, 240, 160, 64);
+    setupSplitter('results-split', '--results-size', false, 160, 160, 41);
+    new ResizeObserver(() => map.updateSize()).observe($('map'));
+
+    const continents = [
+      ['Africa', [-18, -35, 52, 38]],
+      ['Antarctica', [-180, -85.051129, 180, -60]],
+      ['Asia', [25, -11, 180, 80]],
+      ['Australia', [112, -44, 154, -10]],
+      ['Europe', [-25, 34, 45, 72]],
+      ['North America', [-170, 7, -50, 83]],
+      ['South America', [-82, -56, -34, 13]]
+    ];
+    for (const [name, extent] of continents) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = name;
+      button.title = name === 'Antarctica' ? 'Zoom to Antarctica (Web Mercator excludes the pole)' : `Zoom to ${name}`;
+      button.onclick = () => map.getView().fit(ol.proj.transformExtent(extent, 'EPSG:4326', 'EPSG:3857'), { padding: [70, 25, 40, 25], duration: 350 });
+      $('continent-zooms').append(button);
+    }
+
+    const storageKey = 'geosparql-search-state-v1';
+    const settingIDs = ['endpoint', 'kind', 'relation', 'path', 'limit', 'luc-index', 'luc-query-field', 'luc-geometry', 'luc-text', 'luc-wkt-path'];
+    const panels = [
+      [document.querySelector('main'), '--sidebar-size'],
+      [document.querySelector('.workspace'), '--map-size'],
+      [document.querySelector('.output'), '--results-size']
+    ];
+    const tabsStorageKey = 'geosparql-search-tabs-v1';
+    const defaultSettings = Object.fromEntries(settingIDs.map(id => [id, $(id).value]));
+    let saveTimer, restoring = false, tabs = [], activeTab;
+    function captureState() {
+      return {
+          settings: Object.fromEntries(settingIDs.map(id => [id, $(id).value])),
+          bounds,
+          view: { center: map.getView().getCenter(), zoom: map.getView().getZoom() },
+          panels: panels.map(([element, property]) => element.style.getPropertyValue(property)),
+          queryOpen: $('query').closest('details').open,
+          queryHeight: $('query').style.height,
+          results: cachedResults
+      };
+    }
+    function persistTabs() {
+      try {
+        localStorage.setItem(tabsStorageKey, JSON.stringify({ activeTab, tabs }));
+        $('storage-warning').hidden = true;
+      } catch {
+        $('storage-warning').hidden = false;
+        $('storage-warning').textContent = 'Browser storage is unavailable or full. Latest changes and results are only retained in memory; reduce result limits or clear results in other tabs, then try again.';
+      }
+    }
+    function saveState() {
+      clearTimeout(saveTimer);
+      if (restoring) return;
+      const tab = tabs.find(tab => tab.id === activeTab);
+      if (tab) tab.state = captureState();
+      persistTabs();
+    }
+    function scheduleSave() {
+      if (restoring) return;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveState, 250);
+    }
+    function restoreState(saved = {}) {
+      restoring = true;
+      clearTimeout(saveTimer);
+      map.getView().cancelAnimations();
+      stopSearch(); clearResults(); setDrawing(false);
+      bounds = null; areaSource.clear(); resultEndpoint = '';
+      $('area').textContent = 'Choose an area on the map. Shift + drag also draws a rectangle.';
+      status('No search yet in this workspace.');
+      for (const id of settingIDs) $(id).value = defaultSettings[id];
+      panels.forEach(([element, property]) => element.style.removeProperty(property));
+      $('query').style.height = '';
+      $('query').closest('details').open = false;
+      map.getView().setCenter(ol.proj.fromLonLat([134, -27]));
+      map.getView().setZoom(4);
+      try {
+        if (!saved || typeof saved !== 'object') return;
+        for (const id of settingIDs) {
+          const value = saved.settings?.[id], element = $(id);
+          if (typeof value !== 'string') continue;
+          if (element.tagName === 'SELECT' && ![...element.options].some(option => option.value === value)) continue;
+          element.value = value;
+        }
+        panels.forEach(([element, property], i) => {
+          const value = saved.panels?.[i];
+          if (typeof value === 'string' && /^\d+(\.\d+)?%$/.test(value) && parseFloat(value) <= 100) element.style.setProperty(property, value);
+        });
+        const b = saved.bounds;
+        if (Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && b[0] >= -180 && b[2] <= 180 && b[1] >= -85.051129 && b[3] <= 85.051129 && b[0] < b[2] && b[1] < b[3]) {
+          setArea(ol.proj.transformExtent(b, 'EPSG:4326', 'EPSG:3857'));
+        }
+        const cache = saved.results;
+        if (cache && Array.isArray(cache.rows) && typeof cache.endpoint === 'string' && Number.isFinite(cache.savedAt) && Number.isInteger(cache.rowLimit)) {
+          // Keep DESCRIBE pinned to the endpoint that produced these results.
+          const url = new URL(cache.endpoint);
+          if (['http:', 'https:'].includes(url.protocol) && url.href === endpointURL()) {
+            cachedResults = cache;
+            displayCachedResults(true);
+          }
+        }
+        const view = saved.view;
+        if (Array.isArray(view?.center) && view.center.length === 2 && view.center.every(n => Number.isFinite(n) && Math.abs(n) <= 20037509) && Number.isFinite(view.zoom) && view.zoom >= 0 && view.zoom <= 28) {
+          map.getView().setCenter(view.center);
+          map.getView().setZoom(view.zoom);
+        }
+        $('query').closest('details').open = saved.queryOpen === true;
+        if (typeof saved.queryHeight === 'string' && /^\d+(\.\d+)?px$/.test(saved.queryHeight)) {
+          $('query').style.height = `${Math.max(100, Math.min(1500, parseFloat(saved.queryHeight)))}px`;
+        }
+      } catch { /* Ignore malformed saved state. */ }
+      finally { restoring = false; preview(); map.updateSize(); }
+    }
+    function newTab(name = 'New endpoint', state = {}) {
+      return { id: `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, state };
+    }
+    function renderTabs() {
+      $('tabs').replaceChildren();
+      for (const tab of tabs) {
+        const button = document.createElement('button');
+        button.id = tab.id;
+        button.role = 'tab';
+        button.textContent = tab.name;
+        button.title = `${tab.name}${tab.state?.settings?.endpoint ? ` — ${tab.state.settings.endpoint}` : ''}`;
+        button.setAttribute('aria-selected', String(tab.id === activeTab));
+        button.setAttribute('aria-controls', 'workspace-panel');
+        button.tabIndex = tab.id === activeTab ? 0 : -1;
+        button.onclick = () => switchTab(tab.id);
+        button.ondblclick = () => $('rename-tab').click();
+        button.onkeydown = event => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          event.preventDefault();
+          const index = tabs.findIndex(item => item.id === tab.id);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
+          switchTab(tabs[next].id);
+        };
+        $('tabs').append(button);
+      }
+      $('workspace-panel').setAttribute('aria-labelledby', activeTab);
+    }
+    function switchTab(id) {
+      if (id === activeTab || !tabs.some(tab => tab.id === id)) return;
+      map.getView().cancelAnimations();
+      saveState();
+      activeTab = id;
+      restoreState(tabs.find(tab => tab.id === id).state);
+      renderTabs(); saveState();
+      $(id).focus();
+      $(id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    $('add-tab').onclick = () => {
+      const name = prompt('Workspace name', `Endpoint ${tabs.length + 1}`);
+      if (!name?.trim()) return;
+      const tab = newTab(name.trim().slice(0, 100));
+      tabs.push(tab);
+      switchTab(tab.id);
+    };
+    $('rename-tab').onclick = () => {
+      const tab = tabs.find(tab => tab.id === activeTab);
+      const name = prompt('Workspace name', tab.name);
+      if (!name?.trim()) return;
+      tab.name = name.trim().slice(0, 100);
+      renderTabs(); saveState();
+    };
+    $('remove-tab').onclick = () => {
+      const index = tabs.findIndex(tab => tab.id === activeTab);
+      if (!confirm(`Remove “${tabs[index].name}” and its saved settings?`)) return;
+      clearTimeout(saveTimer);
+      tabs.splice(index, 1);
+      if (!tabs.length) tabs.push(newTab('Endpoint 1'));
+      activeTab = tabs[Math.min(index, tabs.length - 1)].id;
+      restoreState(tabs.find(tab => tab.id === activeTab).state);
+      renderTabs(); saveState();
+      $(activeTab).focus();
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem(tabsStorageKey));
+      const ids = new Set();
+      if (Array.isArray(saved?.tabs)) tabs = saved.tabs.filter(tab => {
+        if (!tab || typeof tab.id !== 'string' || !/^tab-[a-z0-9-]+$/.test(tab.id) || ids.has(tab.id) || typeof tab.name !== 'string') return false;
+        ids.add(tab.id); return true;
+      });
+      activeTab = tabs.some(tab => tab.id === saved?.activeTab) ? saved.activeTab : tabs[0]?.id;
+    } catch {}
+    if (!tabs.length) {
+      let legacy = {};
+      try { legacy = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch {}
+      tabs = [newTab('Endpoint 1', legacy)];
+      activeTab = tabs[0].id;
+    }
+    restoreState(tabs.find(tab => tab.id === activeTab).state);
+    renderTabs();
+    saveState();
+    settingIDs.forEach(id => $(id).addEventListener('input', scheduleSave));
+    map.on('moveend', scheduleSave);
+    $('query').closest('details').addEventListener('toggle', scheduleSave);
+    new ResizeObserver(scheduleSave).observe($('query'));
+    window.addEventListener('pagehide', saveState);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveState(); });
+    preview();
+  </script>
+</body>
+</html>
