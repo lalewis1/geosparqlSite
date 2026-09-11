@@ -7,6 +7,8 @@ A single-page spatial search tool with a map, configurable SPARQL queries, and r
 Requires Python 3; no Python packages are needed.
 
 ```sh
+git clone https://github.com/lalewis1/geosparqlSite.git
+cd geosparqlSite
 python3 server.py
 ```
 
