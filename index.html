@@ -33,11 +33,16 @@
     label { display: block; font-weight: 550; }
     label > input, label > select { margin-top: 5px; }
     .field { margin-bottom: 14px; }
-    .hint { font-size: 12px; color: #61736c; margin: 7px 0 14px; }
+    .hint { font-size: 12px; color: #61736c; margin: 7px 0 14px; overflow-wrap: anywhere; }
+    #connection-mode { margin-bottom: 0; }
+    #endpoint-help { margin-bottom: 14px; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
     .row > .field { flex: 1; min-width: 100px; }
     details { border-top: 1px solid #dce3df; margin-top: 18px; padding-top: 12px; }
     summary { font-weight: 600; cursor: pointer; margin-bottom: 12px; }
+    details.help { border: 0; margin: 4px 0 0; padding: 0; }
+    .help > summary { width: fit-content; max-width: 100%; margin: 0; padding: 7px 4px; font-size: 12px; }
+    .help > .hint { margin: 2px 0 8px; }
     code, pre, textarea { font: 12px/1.6 ui-monospace, monospace; }
     #query { height: 290px; resize: vertical; white-space: pre; }
     .workspace { display: grid; grid-template-rows: clamp(240px, var(--map-size, 64%), calc(100% - 168px)) 8px minmax(0, 1fr); min-width: 0; min-height: 0; }
@@ -45,7 +50,6 @@
     #map { width: 100%; height: 100%; background: #e5ece9; }
     .continent-zooms { position: absolute; top: 10px; left: 48px; right: 10px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
     .continent-zooms button { pointer-events: auto; padding: 5px 8px; font-size: 12px; background: #fffffff2; }
-    .map-note { position: absolute; bottom: 30px; left: 12px; right: 12px; width: fit-content; padding: 6px 10px; background: #ffffffed; border-radius: 4px; font-size: 12px; pointer-events: none; }
     .output { display: grid; grid-template-columns: clamp(160px, var(--results-size, 41%), calc(100% - 168px)) 8px minmax(0, 1fr); min-height: 0; background: white; border-top: 1px solid #dce3df; }
     .result-panel, .describe-panel { min-width: 0; overflow: auto; padding: 16px; }
     .result-panel { border-right: 1px solid #dce3df; }
@@ -92,7 +96,6 @@
     :root[data-resolved-theme="dark"] .splitter { background: #25362c; }
     :root[data-resolved-theme="dark"] .splitter:hover,
     :root[data-resolved-theme="dark"] .splitter:focus-visible { background: #496753; }
-    :root[data-resolved-theme="dark"] .map-note { background: #19231ef2; color: #dce7e1; }
     :root[data-resolved-theme="dark"] #map { background: #26372e; }
     :root[data-resolved-theme="dark"] .basemap { filter: grayscale(1) invert(1) brightness(.75) contrast(.9); }
     :root[data-resolved-theme="dark"] .ol-control { background: #19231ecc; }
@@ -130,6 +133,11 @@
     <aside id="settings-panel" aria-label="Search settings">
       <label class="field" for="endpoint">SPARQL endpoint<input id="endpoint" type="url" placeholder="https://your-server/dataset/sparql" spellcheck="false"></label>
       <p id="connection-mode" class="hint" role="status" aria-live="polite"></p>
+      <details class="help" id="endpoint-help">
+        <summary>Endpoint help</summary>
+        <p class="hint">Use the URL that accepts SPARQL queries, not the dataset’s web page. Start this site with <code>python3 server.py</code> to enable the proxy for localhost endpoints.</p>
+        <p class="hint">Direct requests to another origin need CORS permission from the endpoint. An HTTPS page may block direct requests to an HTTP endpoint.</p>
+      </details>
       <p id="storage-warning" class="hint error" role="status" hidden></p>
       <h2>Spatial search</h2>
       <div class="field"><label for="kind">Query type</label>
@@ -141,8 +149,12 @@
           <option value="qlever-filter">QLever GeoSPARQL filter</option>
           <option value="qlever-service">QLever spatial search SERVICE</option>
         </select>
+        <details class="help">
+          <summary>Query type help</summary>
+          <p class="hint">Match the query type to your endpoint. If it supports standard GeoSPARQL functions, start with <strong>GeoSPARQL filter functions</strong>.</p>
+          <p id="approach" class="hint"></p>
+        </details>
       </div>
-      <p id="approach" class="hint"></p>
       <div class="field" id="relation-field"><label for="relation">Relationship to search area</label><select id="relation">
         <option value="sfIntersects">Intersects</option><option value="sfWithin">Within</option>
         <option value="sfContains">Contains</option><option value="sfOverlaps">Overlaps</option>
@@ -168,29 +180,44 @@
       <label class="field">Result row limit<input id="limit" type="number" min="1" max="10000" value="100" step="1"></label>
       <h2>Search area</h2>
       <div class="row"><button id="draw" type="button" aria-pressed="false">Draw rectangle</button><button id="viewport" type="button">Use map view</button><button id="clear" type="button">Clear</button></div>
-      <p class="hint" id="area">Choose an area on the map. Drag normally to pan; Shift + drag also draws a rectangle.</p>
+      <p class="hint" id="area" role="status">Draw a rectangle to search, or choose Use map view and then Search.</p>
       <div class="row"><button class="primary" id="search" disabled>Search</button><button id="cancel" hidden>Cancel</button><button id="fit" disabled>Fit results</button></div>
+      <details class="help">
+        <summary>Search area help</summary>
+        <p class="hint"><strong>Use map view</strong> uses the area currently visible. Pan and zoom to the area you want, then choose <strong>Use map view</strong> and press <strong>Search</strong>. With the map focused, use the arrow keys to pan and +/− to zoom.</p>
+        <p class="hint"><strong>Draw rectangle</strong> or Shift + drag selects a box and starts a search when the box is finished. Press Escape or choose <strong>Stop drawing</strong> to leave drawing mode.</p>
+      </details>
       <details>
         <summary>Generated SPARQL</summary>
+        <p class="hint">Inspect or copy the query for the current settings. You’ll need to choose a search area first.</p>
         <textarea id="query" readonly aria-label="Generated SPARQL" placeholder="Choose a search area to preview the query." spellcheck="false"></textarea>
         <button id="copy">Copy query</button>
       </details>
-      <p class="hint">Localhost endpoints use the server-side proxy when this page is served by <code>python3 server.py</code>. Other endpoints are queried directly and must allow CORS when cross-origin. HTTPS pages may block direct HTTP requests.</p>
     </aside>
     <div class="splitter" id="sidebar-split" role="separator" tabindex="0" aria-label="Resize search settings" aria-orientation="vertical" aria-controls="settings-panel" title="Drag or use arrow keys to resize; double-click to reset"></div>
     <section class="workspace" aria-label="Map and results">
-      <div class="map-wrap"><div id="map" tabindex="0" aria-label="Search map"></div><nav id="continent-zooms" class="continent-zooms" aria-label="Zoom to continent"></nav><div class="map-note">Drag to pan · Shift + drag to select an area · Click a result to DESCRIBE</div></div>
+      <div class="map-wrap"><div id="map" tabindex="0" aria-label="Search map"></div><nav id="continent-zooms" class="continent-zooms" aria-label="Zoom to continent"></nav></div>
       <div class="splitter" id="map-split" role="separator" tabindex="0" aria-label="Resize map height" aria-orientation="horizontal" aria-controls="map" title="Drag or use arrow keys to resize; double-click to reset"></div>
       <div class="output">
-        <section class="result-panel"><h2>Results</h2><p id="status" role="status" aria-live="polite">No search yet.</p><p id="search-timing" class="hint"></p><div id="results"></div></section>
+        <section class="result-panel">
+          <h2>Results</h2><p id="status" role="status" aria-live="polite">No search yet.</p><p id="search-timing" class="hint"></p>
+          <details class="help" id="results-help" hidden>
+            <summary>Reading results</summary>
+            <p class="hint">Select a result or map feature to load its Turtle details. Results marked “not mapped” have no geometry this map can display, but you can still select them in the list.</p>
+            <p class="hint">The row limit counts rows, not unique resources: a resource can appear in more than one row.</p>
+          </details>
+          <div id="results"></div>
+        </section>
         <div class="splitter" id="results-split" role="separator" tabindex="0" aria-label="Resize results width" aria-orientation="vertical" aria-controls="results" title="Drag or use arrow keys to resize; double-click to reset"></div>
-        <section class="describe-panel"><h2>Resource details · Turtle</h2><p id="resource"></p><p id="describe-timing" class="hint"></p><pre id="description" role="status">Select a map feature or a result to run DESCRIBE.</pre></section>
+        <section class="describe-panel"><h2>Resource details · Turtle</h2><p id="resource"></p><p id="describe-timing" class="hint"></p><pre id="description" role="status">Select a map feature or a result to load its Turtle details.</pre></section>
       </div>
     </section>
   </main>
   <script>
     'use strict';
     const $ = id => document.getElementById(id);
+    const noAreaHint = $('area').textContent;
+    const noDetailsHint = $('description').textContent;
     let proxyToken = null, proxyChecked = false;
     function isLoopbackURL(url) {
       return url.hostname === 'localhost' || url.hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
@@ -198,7 +225,7 @@
     function updateConnectionMode() {
       const note = $('connection-mode');
       note.classList.remove('error');
-      if (!$('endpoint').value.trim()) { note.textContent = 'Enter an endpoint to see how requests will be sent.'; return; }
+      if (!$('endpoint').value.trim()) { note.textContent = 'Enter a SPARQL query URL to connect to your dataset.'; return; }
       let url;
       try { url = new URL($('endpoint').value.trim()); } catch { note.textContent = 'Enter a complete HTTP(S) endpoint URL.'; return; }
       if (url.origin === location.origin) { note.textContent = 'Direct browser requests · same origin; no CORS required.'; return; }
@@ -390,13 +417,14 @@
       selectedURI = null;
       $('resource').textContent = '';
       $('describe-timing').textContent = '';
-      $('description').textContent = 'Select a map feature or a result to run DESCRIBE.';
+      $('description').textContent = noDetailsHint;
       resultLayer.changed();
     }
     function clearResults() {
       cachedResults = null;
       $('search-timing').textContent = '';
       clearDetails(); source.clear(); resources.clear(); $('results').replaceChildren(); $('fit').disabled = true;
+      $('results-help').hidden = true;
       scheduleSave();
     }
     function endpointURL() {
@@ -496,6 +524,7 @@
         } catch { skipped++; }
       }
       renderResults();
+      $('results-help').hidden = resources.size === 0;
       $('fit').disabled = source.isEmpty();
       const unmapped = [...resources.values()].filter(r => !r.mapped).length;
       status(`${restored ? `Cached ${new Date(savedAt).toLocaleString()} · Run Search to refresh. ` : ''}${resources.size} resources · ${source.getFeatures().length} map geometries · ${rows.length} rows.${rows.length >= rowLimit ? ' Row limit reached; results may be incomplete.' : ''}${unmapped ? ` ${unmapped} resources not mapped.` : ''}${skipped ? ` ${skipped} WKT values skipped (invalid, empty or unsupported CRS).` : ''}`);
@@ -552,7 +581,7 @@
     $('cancel').onclick = stopSearch;
     $('clear').onclick = () => {
       stopSearch(); bounds = null; areaSource.clear(); clearResults(); setDrawing(false);
-      $('area').textContent = 'Choose an area on the map. Shift + drag also draws a rectangle.';
+      $('area').textContent = noAreaHint;
       status('Cleared.'); preview(); scheduleSave();
     };
     document.addEventListener('keydown', event => { if (event.key === 'Escape') setDrawing(false); });
@@ -694,7 +723,7 @@
       map.getView().cancelAnimations();
       stopSearch(); clearResults(); setDrawing(false);
       bounds = null; areaSource.clear(); resultEndpoint = '';
-      $('area').textContent = 'Choose an area on the map. Shift + drag also draws a rectangle.';
+      $('area').textContent = noAreaHint;
       status('No search yet in this workspace.');
       for (const id of settingIDs) $(id).value = defaultSettings[id];
       panels.forEach(([element, property]) => element.style.removeProperty(property));
